@@ -28,6 +28,14 @@ describe("createServer (stdio + http share this)", () => {
     expect((await c.listPrompts()).prompts.map((p) => p.name)).toEqual(["review-pr"]);
   });
 
+  it("every listed resource can be read by its URI", async () => {
+    const c = await connect();
+    for (const { uri } of (await c.listResources()).resources) {
+      const r = await c.readResource({ uri });
+      expect(r.contents[0].text, uri).toBeTruthy();
+    }
+  });
+
   it("json_to_interface returns types and rejects bad JSON", async () => {
     const c = await connect();
     const ok = await c.callTool({ name: "json_to_interface", arguments: { json: '{"a":1}' } });

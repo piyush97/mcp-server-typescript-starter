@@ -45,7 +45,7 @@ Requires Node.js 22.13+ (for the built-in `node:sqlite` used by `query_sqlite`).
 
 | Resource | URI | LLM always has access? |
 |----------|-----|----------------------|
-| project-readme | `file://README.md` | Yes |
+| project-readme | `project://readme` | Yes |
 | git-context | `git://status` | Yes |
 
 ### 1 Prompt
