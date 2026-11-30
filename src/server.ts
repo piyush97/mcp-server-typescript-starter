@@ -1,8 +1,39 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { readFile } from "node:fs/promises";
 import { execSync } from "node:child_process";
+import { lookup } from "node:dns/promises";
+import { BlockList } from "node:net";
 import { z } from "zod";
 import { jsonToTypeScript } from "./json-to-ts.js";
+
+// ─── SSRF guard for fetch_url ────────────────────────────────────────────────────
+// Loopback, private, link-local (cloud metadata), CGNAT, multicast, reserved.
+// Set FETCH_ALLOW_PRIVATE=1 to allow them (e.g. local dev against localhost).
+// Limitation: DNS can change between this check and fetch (rebinding).
+
+const blocked = new BlockList();
+for (const [net, prefix] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],
+  ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.168.0.0", 16], ["224.0.0.0", 3],
+] as const) blocked.addSubnet(net, prefix, "ipv4");
+for (const [net, prefix] of [
+  ["::", 127], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+] as const) blocked.addSubnet(net, prefix, "ipv6");
+
+async function assertPublicUrl(raw: string): Promise<URL> {
+  const url = new URL(raw);
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`blocked: only http and https URLs are allowed`);
+  }
+  if (process.env.FETCH_ALLOW_PRIVATE === "1") return url;
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  for (const { address, family } of await lookup(host, { all: true })) {
+    if (blocked.check(address, family === 6 ? "ipv6" : "ipv4")) {
+      throw new Error(`blocked: ${url.hostname} resolves to a private or loopback address (${address})`);
+    }
+  }
+  return url;
+}
 
 export function createServer(): McpServer {
   // ─── Server setup ───────────────────────────────────────────────────────────
@@ -62,16 +93,25 @@ export function createServer(): McpServer {
         .describe("The URL to fetch. Must be a valid HTTP or HTTPS URL."),
       maxLength: z
         .number()
+        .int()
+        .positive()
+        .max(100_000)
         .default(5000)
         .describe("Maximum characters to return from the response body"),
     },
     async ({ url, maxLength }) => {
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 10_000);
-
-        const response = await fetch(url, { signal: controller.signal });
-        clearTimeout(timeout);
+        // One 10s budget for all redirects and the body; every hop is re-checked
+        const signal = AbortSignal.timeout(10_000);
+        let target = await assertPublicUrl(url);
+        let response: Response;
+        for (let hops = 0; ; hops++) {
+          response = await fetch(target, { signal, redirect: "manual" });
+          const location = response.headers.get("location");
+          if (response.status < 300 || response.status >= 400 || !location) break;
+          if (hops === 5) throw new Error("too many redirects");
+          target = await assertPublicUrl(new URL(location, target).href);
+        }
 
         if (!response.ok) {
           return {
