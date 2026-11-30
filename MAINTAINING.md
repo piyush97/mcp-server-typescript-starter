@@ -9,7 +9,7 @@ maintenance program — see the consolidated handbook in
 - **Language/runtime:** TypeScript, Node.js 22, npm (lockfile: `package-lock.json`)
 - **Package manager:** npm (`npm ci` / `npm install`)
 - **Default branch:** `main`
-- **CI:** `.github/workflows/ci.yml` — install, typecheck, and tests on push to `main` and pull requests
+- **CI:** `.github/workflows/ci.yml` — install, typecheck, tests, and build on push to `main` and pull requests
 
 ## Local development
 
@@ -31,23 +31,6 @@ npm test
 
 A pull request is mergeable only when all CI checks are green.
 
-## Dependabot policy
-
-Configured in `.github/dependabot.yml`:
-
-- **npm ecosystem** (`directory: /`, weekly, Mondays 06:00 UTC, max 5 open PRs)
-  - Minor and patch updates are grouped into a single `npm-minor-patch` PR.
-  - **Major (semver-major) updates are ignored** — handle them deliberately, not via automation.
-- **GitHub Actions ecosystem** (weekly) — keeps `actions/*` pinned versions fresh.
-
-When a Dependabot PR arrives:
-
-1. Review the diff — read the release notes linked in the PR body.
-2. Wait for CI to be green.
-3. Merge with `gh pr merge --squash --delete-branch` (or the GitHub UI squash-and-merge).
-
-Dependabot PRs are exempt from the stale bot so they never rot.
-
 ## Stale policy
 
 `.github/workflows/stale.yml` runs weekly (Mondays 09:00 UTC):
@@ -56,7 +39,7 @@ Dependabot PRs are exempt from the stale bot so they never rot.
 - PRs are marked `stale` after 30 days of inactivity.
 - **Nothing is ever auto-closed** (`days-before-*-close: -1`).
 - Activity (comment, review, push) removes the `stale` label (`remove-stale-when-updated: true`).
-- Dependabot PRs are exempt (`exempt-pr-labels: "dependencies"`).
+- PRs labeled `dependencies` are exempt (`exempt-pr-labels: "dependencies"`).
 
 A `stale` label means: please respond, update, or close the item yourself.
 If a stale issue is still valid, comment on it — the label is removed.
@@ -90,5 +73,4 @@ gh api repos/piyush97/mcp-server-typescript-starter/actions/runs?branch=main&per
 | Automation | Where | Status |
 |---|---|---|
 | CI | `.github/workflows/ci.yml` | Active |
-| Dependabot (npm + GitHub Actions) | `.github/dependabot.yml` | Active |
 | Stale bot | `.github/workflows/stale.yml` | Active, label-only (no auto-close) |

@@ -1,70 +1,84 @@
 /**
- * Convert a JSON value to a TypeScript type string.
- * Infers unions, nested objects, arrays, and optional fields.
+ * Convert a JSON value to TypeScript declarations.
  *
  * Handles:
  * - string, number, boolean, null → literal types or primitives
- * - arrays → T[]
- * - objects → { key: Type; }
- * - mixed arrays → union types
- * - nested objects → recursive interfaces
+ * - objects → `interface` declarations, nested objects get their own interface
+ * - arrays → T[] or (A | B)[]; object items are merged into one interface,
+ *   keys missing from some items become optional
+ * - keys that aren't identifiers are quoted, type names are sanitized
+ *
+ * The output always type-checks.
  */
+type Ctx = { interfaces: string[]; used: Set<string> };
+
 export function jsonToTypeScript(json: unknown, name = "Root"): string {
-  const interfaces: string[] = [];
-  const main = inferType(json, name, interfaces, new Map());
-  return [...interfaces, `type ${name} = ${main}`].join("\n\n") + "\n";
+  const ctx: Ctx = { interfaces: [], used: new Set() };
+  const rootName = toTypeName(name);
+  const main = inferType(json, Array.isArray(json) ? `${rootName}_Item` : rootName, ctx);
+  const decls = [...ctx.interfaces];
+  if (main !== rootName) decls.push(`type ${rootName} = ${main};`);
+  return decls.join("\n\n") + "\n";
 }
 
-function inferType(
-  value: unknown,
-  name: string,
-  interfaces: string[],
-  seen: Map<object, string>,
-): string {
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+function inferType(value: unknown, name: string, ctx: Ctx): string {
   if (value === null) return "null";
   if (typeof value === "string") return inferStringLiteral(value);
   if (typeof value === "number") return "number";
   if (typeof value === "boolean") return "boolean";
-
   if (Array.isArray(value)) {
-    if (value.length === 0) return "any[]";
-    const types = [...new Set(value.map((v) => inferType(v, name, interfaces, seen)))];
+    if (value.length === 0) return "unknown[]";
+    const types = unionOf(value, name, ctx);
     return types.length === 1 ? `${types[0]}[]` : `(${types.join(" | ")})[]`;
   }
-
-  if (typeof value === "object") {
-    // Detect circular references
-    if (seen.has(value)) return seen.get(value)!;
-    seen.set(value, name);
-
-    const entries = Object.entries(value as Record<string, unknown>);
-    if (entries.length === 0) return "Record<string, never>";
-
-    const lines: string[] = [];
-    for (const [key, val] of entries) {
-      const isOptional = val === undefined || val === null;
-      const fieldName = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : `"${key}"`;
-      const typeStr = inferType(val, `${name}_${capitalize(key)}`, interfaces, new Map(seen));
-      lines.push(`  ${fieldName}${isOptional ? "?" : ""}: ${isOptional ? typeStr : typeStr}`);
-    }
-
-    interfaces.push(`interface ${name} {\n${lines.join(";\n")}\n}`);
-    return name;
-  }
-
+  if (isObject(value)) return objectType([value], name, ctx);
   return "unknown";
 }
 
+/** Distinct types for a set of sample values; all object samples share one interface. */
+function unionOf(values: unknown[], name: string, ctx: Ctx): string[] {
+  const types = new Set(values.filter((v) => !isObject(v)).map((v) => inferType(v, name, ctx)));
+  const objects = values.filter(isObject);
+  if (objects.length) types.add(objectType(objects, name, ctx));
+  return [...types];
+}
+
+function objectType(samples: Record<string, unknown>[], name: string, ctx: Ctx): string {
+  const keys = [...new Set(samples.flatMap((s) => Object.keys(s)))];
+  if (keys.length === 0) return "Record<string, never>";
+
+  let typeName = name;
+  for (let i = 2; ctx.used.has(typeName); i++) typeName = `${name}${i}`;
+  ctx.used.add(typeName);
+
+  const lines = keys.map((key) => {
+    const present = samples.filter((s) => s[key] !== undefined).map((s) => s[key]);
+    const optional = present.length < samples.length || present.every((v) => v === null);
+    const type = unionOf(present, `${typeName}_${toTypeName(key)}`, ctx).join(" | ");
+    const field = /^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key);
+    return `  ${field}${optional ? "?" : ""}: ${type};`;
+  });
+
+  ctx.interfaces.push(`interface ${typeName} {\n${lines.join("\n")}\n}`);
+  return typeName;
+}
+
 function inferStringLiteral(s: string): string {
-  // Common patterns that should stay as 'string'
-  if (s.length > 80) return "string";
-  if (s.includes("\n")) return "string";
-  // Try to detect if it looks like a generic string vs a literal
-  // Simple heuristic: strings with spaces or common word patterns are literals
-  if (/^[a-zA-Z0-9._-]+$/.test(s) && s.length < 20) return `"${s}"`;
+  // Short identifier-like strings become literal types, everything else is string
+  if (/^[a-zA-Z0-9._-]+$/.test(s) && s.length < 20) return JSON.stringify(s);
   return "string";
 }
 
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
+/** "my-key" → "MyKey", "2nd" → "_2nd"; keeps output identifiers valid. */
+function toTypeName(s: string): string {
+  const pascal = s
+    .split(/[^A-Za-z0-9_$]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join("");
+  if (!pascal) return "Type";
+  return /^[0-9]/.test(pascal) ? `_${pascal}` : pascal;
 }
