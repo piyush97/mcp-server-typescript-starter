@@ -144,34 +144,36 @@ export function createServer(): McpServer {
           "Optional SQL DDL/DML to run before the query (e.g. CREATE TABLE, INSERT INTO statements separated by semicolons)",
         ),
     },
-    async ({ query, seedData }, extra: any) => {
-      const sendProgress = extra?.sendProgress;
+    async ({ query, seedData }, extra) => {
+      // Progress is only sent when the client asked for it with a progressToken
+      const progressToken = extra._meta?.progressToken;
+      const sendProgress = (progress: number, message: string) =>
+        progressToken === undefined
+          ? Promise.resolve()
+          : extra.sendNotification({
+              method: "notifications/progress",
+              params: { progressToken, progress, total: 1, message },
+            });
+
+      let db: any;
       try {
-        await sendProgress?.({ progress: 0.1, message: "Connecting to database..." });
+        await sendProgress(0.1, "Connecting to database...");
 
         const SqliteDB = await getDatabase();
-        const db = new SqliteDB(":memory:");
+        db = new SqliteDB(":memory:");
 
-        // Run seed data if provided
+        // exec() runs multiple statements and respects string literals
         if (seedData) {
-          await sendProgress?.({ progress: 0.3, message: "Seeding database..." });
-          const statements = seedData
-            .split(";")
-            .map((s) => s.trim())
-            .filter(Boolean);
-          for (const stmt of statements) {
-            db.exec(stmt);
-          }
+          await sendProgress(0.3, "Seeding database...");
+          db.exec(seedData);
         }
 
-        await sendProgress?.({ progress: 0.6, message: "Running query..." });
+        await sendProgress(0.6, "Running query...");
 
         // Run the actual query
         const rows = db.prepare(query).all();
 
-        await sendProgress?.({ progress: 1, message: "Done" });
-
-        db.close();
+        await sendProgress(1, "Done");
 
         if (rows.length === 0) {
           return {
@@ -202,6 +204,8 @@ export function createServer(): McpServer {
           ],
           isError: true,
         };
+      } finally {
+        db?.close();
       }
     },
   );
