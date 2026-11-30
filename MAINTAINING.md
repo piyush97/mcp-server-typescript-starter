@@ -9,7 +9,7 @@ maintenance program — see the consolidated handbook in
 - **Language/runtime:** TypeScript, Node.js 22, npm (lockfile: `package-lock.json`)
 - **Package manager:** npm (`npm ci` / `npm install`)
 - **Default branch:** `main`
-- **CI:** `.github/workflows/ci.yml` — install, typecheck, and tests on push to `main` and pull requests
+- **CI:** `.github/workflows/ci.yml` — install, typecheck, tests, and build on push to `main` and pull requests
 
 ## Local development
 
