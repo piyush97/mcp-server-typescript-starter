@@ -45,7 +45,7 @@ Requires Node.js 22.13+ (for the built-in `node:sqlite` used by `query_sqlite`).
 
 | Resource | URI | LLM always has access? |
 |----------|-----|----------------------|
-| project-readme | `file://README.md` | Yes |
+| project-readme | `project://readme` | Yes |
 | git-context | `git://status` | Yes |
 
 ### 1 Prompt
@@ -101,6 +101,18 @@ Add to Cursor → Settings → MCP:
 opencode mcp add typescript-starter -- bun run dev
 ```
 
+## Docker
+
+The image runs the HTTP transport on port 3000 with a built-in health check.
+
+```bash
+docker build -t mcp-server-typescript-starter .
+docker run --rm -p 3000:3000 mcp-server-typescript-starter
+curl localhost:3000/health
+```
+
+The `git://status` resource reports "Not a git repository" inside the container, since the image has no git and no `.git`.
+
 ## Transport decision
 
 | Transport | When | Tradeoff |
@@ -120,6 +132,7 @@ src/
   index.ts         — stdio entry point
   http.ts          — HTTP entry point (stateless streamable HTTP, express)
   json-to-ts.ts    — JSON → TypeScript type inference engine
+Dockerfile         — multi-stage image for the HTTP transport
 tests/
   server.test.ts   — end-to-end tests with a real MCP client, both transports
   json-to-ts.test.ts — type inference, output is type-checked with tsc

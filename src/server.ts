@@ -254,7 +254,7 @@ export function createServer(): McpServer {
 
   server.resource(
     "project-readme",
-    "file://README.md",
+    "project://readme",
     {
       description:
         "The project README. The LLM always has access to this — useful for understanding the server's capabilities and conventions.",
